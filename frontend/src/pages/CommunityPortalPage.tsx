@@ -28,6 +28,10 @@ import type {
   EvidenceUploadItem,
 } from "../types/tideproof";
 import { VerdictPill } from "../components/VerdictPill";
+import {
+  PlantationPolygonMap,
+  type GeoJsonPolygonOutput,
+} from "../components/PlantationPolygonMap";
 
 interface CommunityPortalPageProps {
   user: AuthUser;
@@ -124,6 +128,8 @@ export function CommunityPortalPage({ user, onUserUpdated }: CommunityPortalPage
   const [plantingMethod, setPlantingMethod] = useState("Canal-bank & intertidal outplanting");
   const [centerLon, setCenterLon] = useState("79.7845");
   const [centerLat, setCenterLat] = useState("11.4235");
+  const [drawnPolygon, setDrawnPolygon] = useState<GeoJsonPolygonOutput | null>(null);
+  const [drawnPointCount, setDrawnPointCount] = useState(0);
   const [customGeoJson, setCustomGeoJson] = useState("");
   const [useCustomGeoJson, setUseCustomGeoJson] = useState(false);
   const [communityNotes, setCommunityNotes] = useState("");
@@ -179,6 +185,14 @@ export function CommunityPortalPage({ user, onUserUpdated }: CommunityPortalPage
       let parsedGeometry: Record<string, unknown> | undefined;
       if (useCustomGeoJson && customGeoJson.trim()) {
         parsedGeometry = JSON.parse(customGeoJson.trim()) as Record<string, unknown>;
+      } else if (drawnPolygon) {
+        parsedGeometry = drawnPolygon as unknown as Record<string, unknown>;
+      } else if (drawnPointCount > 0) {
+        setError(
+          "Please finish drawing your plantation polygon (at least 3 vertices and click Finish Polygon), or click Clear to submit using center coordinates."
+        );
+        setSubmittingClaim(false);
+        return;
       }
 
       const created = await createCommunityClaim({
@@ -208,6 +222,8 @@ export function CommunityPortalPage({ user, onUserUpdated }: CommunityPortalPage
       setSiteName("");
       setCommunityNotes("");
       setCustomGeoJson("");
+      setDrawnPolygon(null);
+      setDrawnPointCount(0);
       setNewClaimFiles([]);
       await loadDashboard();
       setActiveTab("claims");
@@ -797,34 +813,57 @@ export function CommunityPortalPage({ user, onUserUpdated }: CommunityPortalPage
                   </div>
 
                   {!useCustomGeoJson ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="claim-lon" className="block text-xs font-medium text-[#475569] mb-1">
-                          Center Longitude (°E)
-                        </label>
-                        <input
-                          id="claim-lon"
-                          type="number"
-                          step="0.0001"
-                          value={centerLon}
-                          onChange={(e) => setCenterLon(e.target.value)}
-                          required
-                          className="w-full px-3 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-sm font-mono-code tabular-nums"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="claim-lat" className="block text-xs font-medium text-[#475569] mb-1">
-                          Center Latitude (°N)
-                        </label>
-                        <input
-                          id="claim-lat"
-                          type="number"
-                          step="0.0001"
-                          value={centerLat}
-                          onChange={(e) => setCenterLat(e.target.value)}
-                          required
-                          className="w-full px-3 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-sm font-mono-code tabular-nums"
-                        />
+                    <div className="space-y-3">
+                      <PlantationPolygonMap
+                        initialCenter={[Number(centerLat) || 11.4235, Number(centerLon) || 79.7845]}
+                        value={drawnPolygon}
+                        onChange={(geojson, metrics) => {
+                          setDrawnPointCount(metrics.pointCount);
+                          setDrawnPolygon(geojson);
+                          if (metrics.centroid) {
+                            setCenterLon(metrics.centroid[0].toFixed(6));
+                            setCenterLat(metrics.centroid[1].toFixed(6));
+                          }
+                          if (metrics.areaHectares >= 0.01) {
+                            setAreaHa(metrics.areaHectares.toFixed(2));
+                          }
+                          if (geojson) {
+                            setCustomGeoJson(JSON.stringify(geojson, null, 2));
+                          } else if (metrics.pointCount === 0) {
+                            setCustomGeoJson("");
+                          }
+                        }}
+                      />
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#E2E8F0]">
+                        <div>
+                          <label htmlFor="claim-lon" className="block text-xs font-medium text-[#475569] mb-1">
+                            Center Longitude (°E)
+                          </label>
+                          <input
+                            id="claim-lon"
+                            type="number"
+                            step="0.000001"
+                            value={centerLon}
+                            onChange={(e) => setCenterLon(e.target.value)}
+                            required
+                            className="w-full px-3 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-sm font-mono-code tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="claim-lat" className="block text-xs font-medium text-[#475569] mb-1">
+                            Center Latitude (°N)
+                          </label>
+                          <input
+                            id="claim-lat"
+                            type="number"
+                            step="0.000001"
+                            value={centerLat}
+                            onChange={(e) => setCenterLat(e.target.value)}
+                            required
+                            className="w-full px-3 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-sm font-mono-code tabular-nums"
+                          />
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -836,7 +875,18 @@ export function CommunityPortalPage({ user, onUserUpdated }: CommunityPortalPage
                         id="claim-geojson"
                         rows={4}
                         value={customGeoJson}
-                        onChange={(e) => setCustomGeoJson(e.target.value)}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setCustomGeoJson(raw);
+                          try {
+                            const parsed = JSON.parse(raw) as GeoJsonPolygonOutput;
+                            if (parsed?.type === "Polygon" && Array.isArray(parsed.coordinates)) {
+                              setDrawnPolygon(parsed);
+                            }
+                          } catch {
+                            // wait until user completes valid JSON
+                          }
+                        }}
                         placeholder='{"type": "Polygon", "coordinates": [[[79.783, 11.422], [79.786, 11.422], [79.786, 11.425], [79.783, 11.425], [79.783, 11.422]]]}'
                         required
                         className="w-full px-3 py-2 rounded-md border border-[#CBD5E1] bg-white font-mono-code text-xs"

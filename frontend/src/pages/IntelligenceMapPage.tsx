@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
+import L from "leaflet";
 import { AlertCircle, Layers, Maximize2, RefreshCw } from "lucide-react";
 import { fetchClaims, fetchGmwLayer } from "../api/client";
 import type { ClaimSummary, GmwFeatureCollection, Verdict } from "../types/tideproof";
@@ -18,85 +18,11 @@ const VERDICT_FILTERS: Array<{ value: "ALL" | Verdict; label: string }> = [
   { value: "DISPUTED", label: "Disputed" },
 ];
 
-const DEFAULT_CENTER: [number, number] = [79.787, 11.428];
-const DEFAULT_ZOOM = 13.1;
+const DEFAULT_CENTER: [number, number] = [11.428, 79.787]; // [lat, lng]
+const DEFAULT_ZOOM = 13;
 
-function resolveBasemapTiles(): {
-  tiles: string[];
-  attribution: string;
-  providerLabel: string;
-} {
-  const customTileUrl = (import.meta.env.VITE_MAP_TILE_URL as string | undefined)?.trim();
-  const maptilerKey = (import.meta.env.VITE_MAPTILER_KEY as string | undefined)?.trim();
-  const customAttribution = (import.meta.env.VITE_MAP_ATTRIBUTION as string | undefined)?.trim();
-
-  if (customTileUrl) {
-    return {
-      tiles: [customTileUrl],
-      attribution: customAttribution || "&copy; OpenStreetMap contributors",
-      providerLabel: "Configured Tile Provider",
-    };
-  }
-  if (maptilerKey) {
-    return {
-      tiles: [
-        `https://api.maptiler.com/maps/dataviz-light/256/{z}/{x}/{y}.png?key=${encodeURIComponent(
-          maptilerKey
-        )}`,
-      ],
-      attribution: "&copy; MapTiler &copy; OpenStreetMap contributors",
-      providerLabel: "MapTiler Light",
-    };
-  }
-  return {
-    tiles: [
-      "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-      "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-      "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-      "https://d.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-    ],
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-    providerLabel: "CARTO Positron Light",
-  };
-}
-
-function buildBasemapStyle(): maplibregl.StyleSpecification {
-  const { tiles, attribution } = resolveBasemapTiles();
-  return {
-    version: 8,
-    sources: {
-      "carto-light": {
-        type: "raster",
-        tiles,
-        tileSize: 256,
-        attribution,
-      },
-    },
-    layers: [
-      {
-        id: "basemap-background",
-        type: "background",
-        paint: {
-          "background-color": "#F8FAFC",
-        },
-      },
-      {
-        id: "basemap-raster-layer",
-        type: "raster",
-        source: "carto-light",
-        minzoom: 0,
-        maxzoom: 19,
-        paint: {
-          "raster-saturation": -0.3,
-          "raster-contrast": -0.05,
-        },
-      },
-    ],
-  };
-}
-
-function computeGeoJsonBounds(features: Array<{ geometry: { coordinates: unknown } }>): maplibregl.LngLatBounds | null {
-  const bounds = new maplibregl.LngLatBounds();
+function computeLeafletBounds(features: Array<{ geometry: { coordinates: unknown } }>): L.LatLngBounds | null {
+  const bounds = L.latLngBounds([]);
   let hasPoint = false;
 
   const visitCoords = (node: unknown) => {
@@ -106,7 +32,7 @@ function computeGeoJsonBounds(features: Array<{ geometry: { coordinates: unknown
       typeof node[0] === "number" &&
       typeof node[1] === "number"
     ) {
-      bounds.extend([node[0], node[1]]);
+      bounds.extend([node[1], node[0]]); // GeoJSON [lng, lat] -> Leaflet [lat, lng]
       hasPoint = true;
       return;
     }
@@ -118,13 +44,16 @@ function computeGeoJsonBounds(features: Array<{ geometry: { coordinates: unknown
   for (const feat of features) {
     visitCoords(feat.geometry.coordinates);
   }
-  return hasPoint ? bounds : null;
+  return hasPoint && bounds.isValid() ? bounds : null;
 }
 
 export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const basemapInfo = useMemo(() => resolveBasemapTiles(), []);
+  const mapRef = useRef<L.Map | null>(null);
+  const osmLayerRef = useRef<L.TileLayer | null>(null);
+  const offlineGroupRef = useRef<L.LayerGroup | null>(null);
+  const gmwGroupRef = useRef<L.LayerGroup | null>(null);
+  const claimsGroupRef = useRef<L.LayerGroup | null>(null);
 
   const [claims, setClaims] = useState<ClaimSummary[]>([]);
   const [gmwData, setGmwData] = useState<GmwFeatureCollection | null>(null);
@@ -144,7 +73,7 @@ export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageP
   const [gmwError, setGmwError] = useState<string | null>(null);
   const [offlineError, setOfflineError] = useState<string | null>(null);
 
-  // 1. Load offline coastal GeoJSON completely independently of backend APIs
+  // 1. Load offline coastal GeoJSON independently
   useEffect(() => {
     const controller = new AbortController();
     fetch("/pichavaram_offline_basemap.geojson", { signal: controller.signal })
@@ -163,7 +92,7 @@ export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageP
     return () => controller.abort();
   }, []);
 
-  // 2. Load claims and GMW layer independently so one failure never blocks the other
+  // 2. Load claims and GMW layer independently
   const loadBackendLayers = useCallback(() => {
     const claimsController = new AbortController();
     const gmwController = new AbortController();
@@ -243,230 +172,159 @@ export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageP
     [filteredClaims]
   );
 
-  const claimsGeoJson = useMemo(
-    () => ({
-      type: "FeatureCollection" as const,
-      features: filteredClaims.map((c) => ({
-        type: "Feature" as const,
-        properties: {
-          claim_id: c.claim_id,
-          verdict: c.verdict,
-          has_overlap: c.overlap_ids.length > 0,
-          is_selected: selectedClaim?.claim_id === c.claim_id,
-          fill_color: VERDICT_STYLES[c.verdict].mapFill,
-          stroke_color: VERDICT_STYLES[c.verdict].mapStroke,
-        },
-        geometry: c.geometry,
-      })),
-    }),
-    [filteredClaims, selectedClaim]
-  );
-
-  // Initialize MapLibre GL JS
+  // Initialize Leaflet + OpenStreetMap (no API key required)
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: buildBasemapStyle(),
+    const map = L.map(mapContainerRef.current, {
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
-      attributionControl: false,
+      zoomControl: false,
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    map.on("load", () => {
-      map.addSource("offline-basemap", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      map.addLayer({
-        id: "offline-land-fill",
-        type: "fill",
-        source: "offline-basemap",
-        filter: ["==", ["get", "kind"], "land"],
-        paint: { "fill-color": "#F1F5F9" },
-        layout: { visibility: "none" },
-      });
-      map.addLayer({
-        id: "offline-water-fill",
-        type: "fill",
-        source: "offline-basemap",
-        filter: ["==", ["get", "kind"], "waterway"],
-        paint: { "fill-color": "#E0F2FE" },
-        layout: { visibility: "none" },
-      });
-      map.addLayer({
-        id: "offline-coast-line",
-        type: "line",
-        source: "offline-basemap",
-        filter: ["==", ["get", "kind"], "coastline"],
-        paint: { "line-color": "#94A3B8", "line-width": 1.5 },
-        layout: { visibility: "none" },
-      });
-
-      // Historical GMW baseline source & layers
-      map.addSource("gmw-baseline", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      map.addLayer({
-        id: "gmw-fill",
-        type: "fill",
-        source: "gmw-baseline",
-        paint: {
-          "fill-color": "#0F766E",
-          "fill-opacity": 0.12,
-        },
-      });
-      map.addLayer({
-        id: "gmw-outline",
-        type: "line",
-        source: "gmw-baseline",
-        paint: {
-          "line-color": "#0F766E",
-          "line-width": 1,
-          "line-dasharray": [3, 2],
-        },
-      });
-
-      // Claims source & layers
-      map.addSource("claims", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      map.addLayer({
-        id: "claims-fill",
-        type: "fill",
-        source: "claims",
-        paint: {
-          "fill-color": ["get", "fill_color"],
-          "fill-opacity": 0.3,
-        },
-      });
-      map.addLayer({
-        id: "claims-outline",
-        type: "line",
-        source: "claims",
-        paint: {
-          "line-color": ["get", "stroke_color"],
-          "line-width": 1.5,
-        },
-      });
-      map.addLayer({
-        id: "claims-overlap-highlight",
-        type: "line",
-        source: "claims",
-        filter: ["==", ["get", "has_overlap"], true],
-        paint: {
-          "line-color": "#5B21B6",
-          "line-width": 2.5,
-          "line-dasharray": [4, 2],
-        },
-      });
-      map.addLayer({
-        id: "claims-selected-outline",
-        type: "line",
-        source: "claims",
-        filter: ["==", ["get", "is_selected"], true],
-        paint: {
-          "line-color": "#0F172A",
-          "line-width": 2.75,
-        },
-      });
-
-      map.on("mouseenter", "claims-fill", () => {
-        map.getCanvas().style.cursor = "pointer";
-      });
-      map.on("mouseleave", "claims-fill", () => {
-        map.getCanvas().style.cursor = "";
-      });
-
-      setMapReady(true);
+    const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
     });
 
-    map.on("error", (ev) => {
-      const sourceId = (ev as { sourceId?: string }).sourceId;
-      if (sourceId === "carto-light") {
+    let tileErrorCount = 0;
+    osmLayer.on("tileerror", () => {
+      tileErrorCount += 1;
+      if (tileErrorCount >= 4) {
         setOfflineBasemap(true);
         setTileFallbackReason(
-          "Online basemap tiles could not be loaded; switched automatically to offline coastal GeoJSON."
+          "Online OpenStreetMap tiles unavailable; switched automatically to offline coastal GeoJSON."
         );
       }
     });
+    osmLayer.addTo(map);
+    osmLayerRef.current = osmLayer;
+
+    offlineGroupRef.current = L.layerGroup();
+    gmwGroupRef.current = L.layerGroup().addTo(map);
+    claimsGroupRef.current = L.layerGroup().addTo(map);
 
     mapRef.current = map;
+    setMapReady(true);
 
     return () => {
       map.remove();
       mapRef.current = null;
+      osmLayerRef.current = null;
+      offlineGroupRef.current = null;
+      gmwGroupRef.current = null;
+      claimsGroupRef.current = null;
       setMapReady(false);
     };
   }, []);
 
-  // Wire polygon click handler with latest claims list
+  // Sync offline basemap toggle
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    const osm = osmLayerRef.current;
+    const offGroup = offlineGroupRef.current;
+    if (!map || !osm || !offGroup || !mapReady) return;
 
-    const handleClick = (e: maplibregl.MapLayerMouseEvent) => {
-      const feature = e.features?.[0];
-      const claimId = feature?.properties?.claim_id as string | undefined;
-      if (!claimId) return;
-      const found = claims.find((c) => c.claim_id === claimId) ?? null;
-      setSelectedClaim(found);
-    };
+    offGroup.clearLayers();
+    if (offlineGeoJson) {
+      L.geoJSON(offlineGeoJson, {
+        interactive: false,
+        style: (feat) => {
+          const kind = feat?.properties?.kind;
+          if (kind === "waterway") {
+            return { color: "#94A3B8", weight: 1, fillColor: "#E0F2FE", fillOpacity: 0.7 };
+          }
+          if (kind === "coastline") {
+            return { color: "#94A3B8", weight: 1.5 };
+          }
+          return { color: "#CBD5E1", weight: 1, fillColor: "#F1F5F9", fillOpacity: 0.85 };
+        },
+      }).addTo(offGroup);
+    }
 
-    map.on("click", "claims-fill", handleClick);
-    return () => {
-      map.off("click", "claims-fill", handleClick);
-    };
-  }, [claims, mapReady]);
+    if (offlineBasemap) {
+      if (map.hasLayer(osm)) map.removeLayer(osm);
+      if (!map.hasLayer(offGroup)) offGroup.addTo(map);
+      offGroup.eachLayer((l) => {
+        if ("bringToBack" in l && typeof l.bringToBack === "function") {
+          (l as L.Path).bringToBack();
+        }
+      });
+    } else {
+      if (map.hasLayer(offGroup)) map.removeLayer(offGroup);
+      if (!map.hasLayer(osm)) osm.addTo(map);
+    }
+  }, [offlineGeoJson, offlineBasemap, mapReady]);
 
-  // Sync GeoJSON data & layer visibility independently
+  // Sync GMW baseline layer
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+    const gmwGroup = gmwGroupRef.current;
+    if (!gmwGroup || !mapReady) return;
 
-    const claimsSrc = map.getSource("claims") as maplibregl.GeoJSONSource | undefined;
-    if (claimsSrc) {
-      claimsSrc.setData(claimsGeoJson as unknown as GeoJSON.FeatureCollection);
+    gmwGroup.clearLayers();
+    if (!showGmw || !gmwData) return;
+
+    L.geoJSON(gmwData as unknown as GeoJSON.GeoJsonObject, {
+      interactive: false,
+      style: {
+        color: "#0F766E",
+        weight: 1,
+        dashArray: "4, 3",
+        fillColor: "#0F766E",
+        fillOpacity: 0.14,
+      },
+    }).addTo(gmwGroup);
+  }, [gmwData, showGmw, mapReady]);
+
+  // Sync Claims polygons, overlap highlights, and selection
+  useEffect(() => {
+    const claimsGroup = claimsGroupRef.current;
+    if (!claimsGroup || !mapReady) return;
+
+    claimsGroup.clearLayers();
+
+    for (const claim of filteredClaims) {
+      const style = VERDICT_STYLES[claim.verdict];
+      const isSelected = selectedClaim?.claim_id === claim.claim_id;
+      const hasOverlap = claim.overlap_ids.length > 0;
+
+      const feature: GeoJSON.Feature = {
+        type: "Feature",
+        properties: { claim_id: claim.claim_id },
+        geometry: claim.geometry as unknown as GeoJSON.Geometry,
+      };
+
+      const layer = L.geoJSON(feature, {
+        style: () => ({
+          color: isSelected
+            ? "#0F172A"
+            : highlightOverlaps && hasOverlap
+            ? "#5B21B6"
+            : style.mapStroke,
+          weight: isSelected ? 3 : highlightOverlaps && hasOverlap ? 2.5 : 1.5,
+          dashArray: !isSelected && highlightOverlaps && hasOverlap ? "5, 3" : undefined,
+          fillColor: style.mapFill,
+          fillOpacity: isSelected ? 0.45 : 0.3,
+        }),
+      });
+
+      layer.on("click", () => {
+        setSelectedClaim(claim);
+      });
+      layer.addTo(claimsGroup);
     }
-
-    const gmwSrc = map.getSource("gmw-baseline") as maplibregl.GeoJSONSource | undefined;
-    if (gmwSrc && gmwData) {
-      gmwSrc.setData(gmwData as unknown as GeoJSON.FeatureCollection);
-    }
-
-    const offlineSrc = map.getSource("offline-basemap") as maplibregl.GeoJSONSource | undefined;
-    if (offlineSrc && offlineGeoJson) {
-      offlineSrc.setData(offlineGeoJson);
-    }
-
-    map.setLayoutProperty("basemap-raster-layer", "visibility", offlineBasemap ? "none" : "visible");
-    map.setLayoutProperty("offline-land-fill", "visibility", offlineBasemap ? "visible" : "none");
-    map.setLayoutProperty("offline-water-fill", "visibility", offlineBasemap ? "visible" : "none");
-    map.setLayoutProperty("offline-coast-line", "visibility", offlineBasemap ? "visible" : "none");
-
-    map.setLayoutProperty("gmw-fill", "visibility", showGmw ? "visible" : "none");
-    map.setLayoutProperty("gmw-outline", "visibility", showGmw ? "visible" : "none");
-    map.setLayoutProperty(
-      "claims-overlap-highlight",
-      "visibility",
-      highlightOverlaps ? "visible" : "none"
-    );
-  }, [claimsGeoJson, gmwData, offlineGeoJson, offlineBasemap, showGmw, highlightOverlaps, mapReady]);
+  }, [filteredClaims, selectedClaim, highlightOverlaps, mapReady]);
 
   const handleFitBounds = () => {
     const map = mapRef.current;
     if (!map) return;
-    const bounds = computeGeoJsonBounds(filteredClaims);
+    const bounds = computeLeafletBounds(filteredClaims);
     if (bounds) {
-      map.fitBounds(bounds, { padding: 70, maxZoom: 14.5, duration: 500 });
+      map.fitBounds(bounds, { padding: [70, 70], maxZoom: 15 });
     } else {
-      map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, duration: 500 });
+      map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
     }
   };
 
@@ -475,8 +333,10 @@ export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageP
 
   return (
     <div className="relative w-full h-[calc(100vh-56px)] bg-[#F8FAFC] overflow-hidden">
-      {/* Map Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" />
+      {/* Map Canvas (wrapped in isolated stacking context; ref className stays static) */}
+      <div className="w-full h-full relative z-0 isolate">
+        <div ref={mapContainerRef} className="w-full h-full" />
+      </div>
 
       {/* Top-Left Floating Layer & Filter Panel */}
       <section
@@ -538,7 +398,7 @@ export function IntelligenceMapPage({ onOpenVerification }: IntelligenceMapPageP
             />
           </label>
           <p className="text-[10px] text-[#64748B]">
-            Basemap: {offlineBasemap ? "Offline Coastal GeoJSON" : basemapInfo.providerLabel}
+            Basemap: {offlineBasemap ? "Offline Coastal GeoJSON" : "OpenStreetMap (No API Key)"}
           </p>
         </div>
 
