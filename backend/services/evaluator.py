@@ -1,4 +1,4 @@
-"""End-to-end claim evaluation pipeline reading from SQLite."""
+"""End-to-end claim evaluation pipeline driven by real polygon geometry and Sentinel-2 observations."""
 
 from __future__ import annotations
 
@@ -12,27 +12,11 @@ from backend.services.audit import compute_audit_priority
 from backend.services.counterfactual import run_counterfactual_analysis
 from backend.services.disturbance import evaluate_disturbance_recovery
 from backend.services.reconciliation import reconcile_sources
+from backend.services.satellite_observations import (
+    fetch_and_cache_batch_observations,
+    get_real_observations_for_claim,
+)
 from backend.services.spatial import detect_overlaps, evaluate_gmw_baseline, get_centroid
-
-# Verified public STAC metadata retrieved from Element84 EarthSearch for Pichavaram (sentinel-2-l2a)
-_REAL_STAC_SAMPLES: dict[str, dict[str, Any]] = {
-    "CLM-2024-001": {
-        "data_origin": "real_sentinel2_stac_metadata",
-        "stac_collection": "sentinel-2-l2a",
-        "scene_id": "S2C_44PLT_20261130_0_L2A",
-        "acquisition_date": "2026-11-30T05:15:44Z",
-        "scene_cloud_cover_pct": 8.38,
-        "gmw_citation": "Global Mangrove Watch v3.0 (2020)",
-    },
-    "CLM-2024-002": {
-        "data_origin": "real_sentinel2_stac_metadata",
-        "stac_collection": "sentinel-2-l2a",
-        "scene_id": "S2B_44PLT_20260926_0_L2A",
-        "acquisition_date": "2026-09-26T05:15:44Z",
-        "scene_cloud_cover_pct": 3.10,
-        "gmw_citation": "Global Mangrove Watch v3.0 (2020)",
-    },
-}
 from backend.services.sufficiency import evaluate_sufficiency
 from backend.services.verdict import evaluate_verdict
 
@@ -75,11 +59,27 @@ def get_cached_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
     return _CACHE["claims"]
 
 
-def get_cached_claim_detail(claim_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
-    """Return O(1) precomputed claim dossier by ID."""
+def get_cached_claim_detail(
+    claim_id: str,
+    db_path: Path | None = None,
+    fetch_live_if_missing: bool = False,
+) -> dict[str, Any] | None:
+    """Return claim dossier by ID, optionally fetching live Sentinel-2 data if uncached."""
     if _CACHE["by_id"] is None:
         warm_cache(db_path=db_path)
-    return _CACHE["by_id"].get(claim_id)
+
+    detail = _CACHE["by_id"].get(claim_id)
+    if detail is None:
+        return None
+
+    if fetch_live_if_missing and detail.get("data_origin") == "insufficient_satellite_observations":
+        with get_connection(db_path) as conn:
+            row = conn.execute("SELECT * FROM claims WHERE claim_code = ?", (claim_id,)).fetchone()
+        if row is not None:
+            fetch_and_cache_batch_observations([dict(row)])
+            warm_cache(db_path=db_path)
+            detail = _CACHE["by_id"].get(claim_id)
+    return detail
 
 
 def get_cached_gmw_features(db_path: Path | None = None) -> list[dict[str, Any]]:
@@ -89,11 +89,45 @@ def get_cached_gmw_features(db_path: Path | None = None) -> list[dict[str, Any]]
     return _CACHE["gmw_features"]
 
 
+def _real_entry_to_ts_rows(real_obs_entry: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Convert cached real Sentinel-2 claim & control observations to counterfactual input format."""
+    if not real_obs_entry:
+        return []
+    rows: list[dict[str, Any]] = []
+    for obs in real_obs_entry.get("observations", []):
+        rows.append(
+            {
+                "plot_type": "claim",
+                "date": obs["date"],
+                "acquisition_date": obs["acquisition_date"],
+                "scene_id": obs["scene_id"],
+                "ndvi": float(obs["ndvi"]),
+                "mndwi": float(obs["mndwi"]),
+                "valid_pixel_ratio": float(obs["valid_pixel_ratio"]),
+                "aoi_pixels": obs.get("aoi_pixels"),
+                "clear_pixels": obs.get("clear_pixels"),
+            }
+        )
+    for cid, pts in (real_obs_entry.get("control_observations") or {}).items():
+        for cpt in pts:
+            rows.append(
+                {
+                    "plot_type": "control_pool",
+                    "control_id": cid,
+                    "date": cpt["date"],
+                    "acquisition_date": cpt["acquisition_date"],
+                    "ndvi": float(cpt["ndvi"]),
+                    "mndwi": float(cpt["mndwi"]),
+                    "valid_pixel_ratio": float(cpt.get("valid_pixel_ratio", 0.9)),
+                }
+            )
+    return rows
+
+
 def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
-    """Load claims, time series, and GMW baseline from SQLite and evaluate every claim."""
+    """Load claims and GMW baseline from SQLite and evaluate every claim from real geometry & S2 bands."""
     with get_connection(db_path) as conn:
         claim_rows = [dict(r) for r in conn.execute("SELECT * FROM claims ORDER BY id").fetchall()]
-        ts_all = [dict(r) for r in conn.execute("SELECT * FROM time_series ORDER BY claim_id, date").fetchall()]
         gmw_rows = [dict(r) for r in conn.execute("SELECT * FROM gmw_baseline ORDER BY id").fetchall()]
         src_all = [dict(r) for r in conn.execute("SELECT * FROM source_records ORDER BY claim_id, id").fetchall()]
         wf_all = [dict(r) for r in conn.execute("SELECT * FROM claim_workflow_state").fetchall()]
@@ -102,17 +136,12 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
         insp_all = [dict(r) for r in conn.execute("SELECT * FROM inspection_schedules ORDER BY id DESC").fetchall()]
         up_all = [dict(r) for r in conn.execute("SELECT * FROM evidence_uploads ORDER BY id DESC").fetchall()]
 
-    ts_by_claim: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for row in ts_all:
-        ts_by_claim[int(row["claim_id"])].append(row)
-
     sources_by_claim: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for row in src_all:
         sources_by_claim[int(row["claim_id"])].append(row)
 
-    wf_by_code: dict[str, dict[str, Any]] = {
-        str(row["claim_code"]): row for row in wf_all
-    }
+    wf_by_code: dict[str, dict[str, Any]] = {str(row["claim_code"]): row for row in wf_all}
+
     ev_req_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in ev_req_all:
         ev_req_by_code[str(row["claim_code"])].append(row)
@@ -151,8 +180,14 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
         code = claim["claim_code"]
         overlap_info = overlap_map[code]
         gmw_eval = evaluate_gmw_baseline(claim, gmw_rows=gmw_rows)
-        sufficiency = evaluate_sufficiency(claim)
-        counterfactual = run_counterfactual_analysis(claim, ts_by_claim[int(claim["id"])])
+
+        # Strictly use real Sentinel-2 observations matching this claim's polygon; never fabricate fake points
+        real_obs_entry = get_real_observations_for_claim(claim, fetch_if_missing=False)
+        real_obs_list = (real_obs_entry or {}).get("observations", [])
+        ts_rows = _real_entry_to_ts_rows(real_obs_entry)
+
+        sufficiency = evaluate_sufficiency(claim, real_obs_entry=real_obs_entry)
+        counterfactual = run_counterfactual_analysis(claim, ts_rows)
         verdict_info = evaluate_verdict(claim, overlap_info, gmw_eval, sufficiency, counterfactual)
         reconciliation = reconcile_sources(claim, sources_by_claim[int(claim["id"])])
         disturbance = (
@@ -160,7 +195,6 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
             if counterfactual["time_series"]
             else None
         )
-        stac_sample = _REAL_STAC_SAMPLES.get(code)
         priority_score, audit_reason = compute_audit_priority(
             claim,
             verdict_info["verdict"],
@@ -180,53 +214,60 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
             None,
         )
 
-        obs_count = int(claim["observation_count"])
-        if stac_sample:
-            data_origin = stac_sample["data_origin"]
-        elif obs_count == 0 or int(claim.get("is_user_submitted") or 0) == 1:
-            data_origin = "pending_satellite_observations"
+        obs_count = len(real_obs_list)
+        if obs_count > 0:
+            latest_real = real_obs_list[-1]
+            data_origin = "real_sentinel2_observations"
+            stac_metadata: dict[str, Any] | None = {
+                "data_origin": "real_sentinel2_observations",
+                "stac_collection": latest_real.get("stac_collection", "sentinel-2-l2a"),
+                "scene_id": latest_real["scene_id"],
+                "acquisition_date": latest_real["acquisition_date"],
+                "scene_cloud_cover_pct": latest_real["scene_cloud_cover_pct"],
+                "aoi_clear_pixels": latest_real.get("clear_pixels"),
+                "aoi_total_pixels": latest_real.get("aoi_pixels"),
+                "gmw_citation": "Global Mangrove Watch v3.0 (2020)",
+            }
         else:
-            data_origin = "synthetic_demo"
+            data_origin = "insufficient_satellite_observations"
+            stac_metadata = None
 
         ts_dates = [pt["date"] for pt in counterfactual["time_series"]]
-        mean_valid_pixel_ratio = (
-            round(
-                sum(float(pt["valid_pixel_ratio"]) for pt in counterfactual["time_series"])
-                / len(counterfactual["time_series"]),
-                3,
-            )
-            if counterfactual["time_series"]
-            else None
-        )
+        mean_valid_pixel_ratio = sufficiency["mean_valid_pixel_ratio"] if obs_count > 0 else None
         latest_pt = counterfactual["time_series"][-1] if counterfactual["time_series"] else None
         earliest_pt = counterfactual["time_series"][0] if counterfactual["time_series"] else None
+
         satellite_provenance = {
             "data_origin": data_origin,
-            "is_synthetic_time_series": len(ts_dates) > 0,
-            "has_real_stac_scene_metadata": stac_sample is not None,
+            "is_synthetic_time_series": False,
+            "has_real_stac_scene_metadata": obs_count > 0,
             "actual_satellite_observations": (
                 {
                     "available": True,
-                    "source": stac_sample["stac_collection"],
-                    "scene_id": stac_sample["scene_id"],
-                    "acquisition_date": stac_sample["acquisition_date"],
-                    "cloud_cover_pct": stac_sample["scene_cloud_cover_pct"],
+                    "source": "sentinel-2-l2a (Element84 EarthSearch COGs)",
+                    "scene_id": stac_metadata["scene_id"],
+                    "acquisition_date": stac_metadata["acquisition_date"],
+                    "cloud_cover_pct": stac_metadata["scene_cloud_cover_pct"],
+                    "scenes_count": obs_count,
+                    "utm_epsg": (real_obs_entry or {}).get("utm_epsg"),
+                    "aoi_pixels": (real_obs_entry or {}).get("aoi_pixels"),
                 }
-                if stac_sample
+                if stac_metadata
                 else {
                     "available": False,
                     "source": None,
                     "scene_id": None,
                     "acquisition_date": None,
                     "cloud_cover_pct": None,
+                    "scenes_count": 0,
                 }
             ),
             "synthetic_demonstration_observations": {
-                "present": len(ts_dates) > 0,
-                "epoch_count": len(ts_dates),
-                "window_start": ts_dates[0] if ts_dates else None,
-                "window_end": ts_dates[-1] if ts_dates else None,
-                "mean_valid_pixel_ratio": mean_valid_pixel_ratio,
+                "present": False,
+                "epoch_count": 0,
+                "window_start": None,
+                "window_end": None,
+                "mean_valid_pixel_ratio": None,
             },
             "historical_gmw_baseline": {
                 "source": "Global Mangrove Watch v3.0 (2020 Cached Baseline)",
@@ -241,19 +282,17 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
                 "latest_mndwi": latest_pt["claim_mndwi"] if latest_pt else None,
             },
             "observation_count": obs_count,
-            "cloud_cover_pct": round(float(claim["cloud_cover_pct"]), 1),
+            "cloud_cover_pct": sufficiency["mean_cloud_cover_pct"] if obs_count > 0 else None,
             "observation_window_start": ts_dates[0] if ts_dates else None,
             "observation_window_end": ts_dates[-1] if ts_dates else None,
             "gmw_baseline_source": "Global Mangrove Watch v3.0 (2020 Cached Baseline)",
             "derived_indices": ["NDVI", "MNDWI"] if ts_dates else [],
             "provenance_note": (
-                f"Verified Sentinel-2 L2A STAC scene metadata ({stac_sample['scene_id']}, {stac_sample['acquisition_date']}, {stac_sample['scene_cloud_cover_pct']}% cloud cover) paired with pre-cached synthetic quarterly NDVI/MNDWI demonstration series."
-                if stac_sample
-                else (
-                    "Newly submitted claim awaiting Sentinel-2 satellite acquisition and control-twin matching. No synthetic satellite values generated."
-                    if data_origin == "pending_satellite_observations"
-                    else "Pre-cached synthetic demonstration NDVI/MNDWI series generated for Pichavaram corridor testing (not live satellite measurements); paired with cached GMW 2020 baseline."
-                )
+                f"Computed directly from {obs_count} real Sentinel-2 L2A scenes (latest {stac_metadata['scene_id']}, "
+                f"{stac_metadata['acquisition_date'][:10]}) clipped to this plot's GeoJSON polygon (mean clear pixels: "
+                f"{(mean_valid_pixel_ratio or 0.0) * 100:.1f}%)."
+                if stac_metadata
+                else "No cloud-free Sentinel-2 L2A observations were available for this polygon. TideProof does not fabricate synthetic observations."
             ),
         }
 
@@ -272,6 +311,16 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
                 "planting_method": claim.get("planting_method"),
                 "submitted_by_username": claim.get("submitted_by_username"),
                 "is_user_submitted": bool(claim.get("is_user_submitted") or 0),
+                "claim_provenance_type": (
+                    "user_submitted_claim"
+                    if bool(claim.get("is_user_submitted") or 0)
+                    else "synthetic_demo_record"
+                ),
+                "authenticity_note": (
+                    "User-registered plot polygon evaluated against real Sentinel-2 imagery; requires field inspection for biological survival."
+                    if bool(claim.get("is_user_submitted") or 0)
+                    else "Seeded Pichavaram demonstration test polygon (seed_data.py); evaluated honestly against real Sentinel-2 observations without assuming genuine planting history."
+                ),
                 "created_at": claim.get("created_at"),
                 "verdict": verdict_info["verdict"],
                 "automated_recommendation": verdict_info["verdict"],
@@ -279,12 +328,19 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
                 "evidence_sufficiency_score": sufficiency["evidence_sufficiency_score"],
                 "evidence_sufficiency_score_100": sufficiency["score_0_100"],
                 "overlap_ids": overlap_info["overlap_ids"],
+                "total_overlap_ha": overlap_info["total_overlap_ha"],
+                "overlap_details": overlap_info["overlap_details"],
                 "priority_score": priority_score,
                 "primary_audit_reason": audit_reason,
                 "centroid": centroid,
                 "geometry": geometry,
                 "time_series": counterfactual["time_series"],
                 "statistical_comparison": {
+                    "has_post_planting_observations": counterfactual["has_post_planting_observations"],
+                    "did_valid": counterfactual["did_valid"],
+                    "did_assumption_issues": counterfactual["did_assumption_issues"],
+                    "pre_obs_count": counterfactual["pre_obs_count"],
+                    "post_obs_count": counterfactual["post_obs_count"],
                     "matched_control_count": counterfactual["matched_control_count"],
                     "pre_planting_ndvi_delta": counterfactual["pre_planting_ndvi_delta"],
                     "post_planting_ndvi_delta": counterfactual["post_planting_ndvi_delta"],
@@ -309,7 +365,7 @@ def evaluate_all_claims(db_path: Path | None = None) -> list[dict[str, Any]]:
                 "source_reconciliation": reconciliation,
                 "disturbance_recovery": disturbance,
                 "data_origin": data_origin,
-                "stac_metadata": stac_sample,
+                "stac_metadata": stac_metadata,
                 "satellite_provenance": satellite_provenance,
                 "evidence_requests": ev_req_by_code.get(code, []),
                 "verification_decisions": decisions_for_claim,

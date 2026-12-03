@@ -60,6 +60,9 @@ export function ClaimInspectorDrawer({
                 <span className="font-mono-code font-medium">
                   {claim.overlap_ids.join(", ")}
                 </span>
+                {typeof claim.total_overlap_ha === "number" && claim.total_overlap_ha > 0
+                  ? ` (${claim.total_overlap_ha.toFixed(2)} ha geometric overlap)`
+                  : ""}
                 . Boundary adjudication required before credit issuance.
               </p>
             </div>

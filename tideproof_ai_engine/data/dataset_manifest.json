@@ -1,0 +1,498 @@
+{
+  "generated_at_utc": "2026-12-03T16:23:14.829557+00:00",
+  "label_source": "ESA WorldCover 2021 v200 (class 95 = Mangroves)",
+  "optical_source": "Sentinel-2 L2A COGs via Element84 EarthSearch (2021 clear-sky composites)",
+  "sar_source": "Sentinel-1 RTC VV/VH via Microsoft Planetary Computer (2021)",
+  "feature_names": [
+    "blue",
+    "green",
+    "red",
+    "rededge1",
+    "rededge2",
+    "nir",
+    "swir16",
+    "swir22",
+    "ndvi",
+    "mndwi",
+    "ndwi",
+    "evi",
+    "s1_vv_db",
+    "s1_vh_db",
+    "s1_vh_vv_ratio"
+  ],
+  "patch_size_px": 128,
+  "resolution_m": 10.0,
+  "split_summary": {
+    "train": {
+      "patches": 8,
+      "valid_pixels": 111938,
+      "mangrove_pixels": 66995
+    },
+    "val": {
+      "patches": 3,
+      "valid_pixels": 33360,
+      "mangrove_pixels": 14797
+    },
+    "test": {
+      "patches": 4,
+      "valid_pixels": 49297,
+      "mangrove_pixels": 7809
+    }
+  },
+  "patches": [
+    {
+      "patch_id": "sundarbans_01",
+      "split": "train",
+      "region": "Sundarbans",
+      "lon": 88.85,
+      "lat": 21.85,
+      "epsg": 32645,
+      "path": "patches\\train\\sundarbans_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 14470,
+      "mangrove_pixels": 14267,
+      "mangrove_fraction": 0.986,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_45QXE_20210424_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-04-24"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210628T235645_20210628T235710_038547_048C7B_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N21E087"
+      ]
+    },
+    {
+      "patch_id": "sundarbans_02",
+      "split": "train",
+      "region": "Sundarbans",
+      "lon": 89.05,
+      "lat": 21.95,
+      "epsg": 32645,
+      "path": "patches\\train\\sundarbans_02.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 14049,
+      "mangrove_pixels": 13970,
+      "mangrove_fraction": 0.9944,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_45QYE_20210501_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-01"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210628T235645_20210628T235710_038547_048C7B_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N21E087"
+      ]
+    },
+    {
+      "patch_id": "sundarbans_03_fringe",
+      "split": "train",
+      "region": "Sundarbans",
+      "lon": 88.78,
+      "lat": 22.12,
+      "epsg": 32645,
+      "path": "patches\\train\\sundarbans_03_fringe.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 16350,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_45QXE_20210424_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-04-24"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210628T235645_20210628T235710_038547_048C7B_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N21E087"
+      ]
+    },
+    {
+      "patch_id": "sundarbans_04_inland",
+      "split": "train",
+      "region": "Sundarbans-Agri",
+      "lon": 88.68,
+      "lat": 22.18,
+      "epsg": 32645,
+      "path": "patches\\train\\sundarbans_04_inland.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 7608,
+      "mangrove_pixels": 1844,
+      "mangrove_fraction": 0.2424,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_45QXE_20210424_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-04-24"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210628T235645_20210628T235710_038547_048C7B_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N21E087"
+      ]
+    },
+    {
+      "patch_id": "bhitarkanika_01",
+      "split": "train",
+      "region": "Bhitarkanika",
+      "lon": 86.88,
+      "lat": 20.72,
+      "epsg": 32645,
+      "path": "patches\\train\\bhitarkanika_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 16208,
+      "mangrove_pixels": 10660,
+      "mangrove_fraction": 0.6577,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2B_45QVD_20210509_0_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-09"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210624T122019_20210624T122044_038482_048A80_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N18E084"
+      ]
+    },
+    {
+      "patch_id": "bhitarkanika_02_fringe",
+      "split": "train",
+      "region": "Bhitarkanika",
+      "lon": 86.94,
+      "lat": 20.68,
+      "epsg": 32645,
+      "path": "patches\\train\\bhitarkanika_02_fringe.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 12284,
+      "mangrove_pixels": 10893,
+      "mangrove_fraction": 0.8868,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_45QVC_20210424_0_L2A",
+        "S2B_45QVC_20210429_0_L2A"
+      ],
+      "s2_dates": [
+        "2021-04-24",
+        "2021-04-29"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210624T122019_20210624T122044_038482_048A80_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N18E084"
+      ]
+    },
+    {
+      "patch_id": "godavari_01",
+      "split": "train",
+      "region": "Godavari-Coringa",
+      "lon": 82.32,
+      "lat": 16.82,
+      "epsg": 32644,
+      "path": "patches\\train\\godavari_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 15361,
+      "mangrove_pixels": 15361,
+      "mangrove_fraction": 1.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44QPD_20210530_3_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210620T002246_20210620T002316_038416_048884_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N15E081"
+      ]
+    },
+    {
+      "patch_id": "godavari_02_fringe",
+      "split": "train",
+      "region": "Godavari-Coringa",
+      "lon": 82.22,
+      "lat": 16.75,
+      "epsg": 32644,
+      "path": "patches\\train\\godavari_02_fringe.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 15608,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44QPD_20210530_3_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210620T002246_20210620T002316_038416_048884_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N15E081"
+      ]
+    },
+    {
+      "patch_id": "matang_01",
+      "split": "val",
+      "region": "Matang-Malaysia",
+      "lon": 100.62,
+      "lat": 4.82,
+      "epsg": 32647,
+      "path": "patches\\val\\matang_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 15554,
+      "mangrove_pixels": 14797,
+      "mangrove_fraction": 0.9513,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_47NPF_20210314_0_L2A",
+        "S2B_47NPF_20210227_0_L2A"
+      ],
+      "s2_dates": [
+        "2021-02-27",
+        "2021-03-14"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210623T113455_20210623T113520_038467_048A03_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N03E099"
+      ]
+    },
+    {
+      "patch_id": "matang_02_fringe",
+      "split": "val",
+      "region": "Matang-Malaysia",
+      "lon": 100.68,
+      "lat": 4.82,
+      "epsg": 32647,
+      "path": "patches\\val\\matang_02_fringe.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 15118,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_47NPF_20210314_0_L2A"
+      ],
+      "s2_dates": [
+        "2021-03-14"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210623T113455_20210623T113520_038467_048A03_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N03E099"
+      ]
+    },
+    {
+      "patch_id": "krabi_01",
+      "split": "val",
+      "region": "Krabi-Thailand",
+      "lon": 98.92,
+      "lat": 8.05,
+      "epsg": 32647,
+      "path": "patches\\val\\krabi_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 2688,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2B_47PMK_20210511_0_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-11"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210623T113545_20210623T113610_038467_048A03_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N06E096"
+      ]
+    },
+    {
+      "patch_id": "pichavaram_01",
+      "split": "test",
+      "region": "Pichavaram-TN",
+      "lon": 79.78,
+      "lat": 11.43,
+      "epsg": 32644,
+      "path": "patches\\test\\pichavaram_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 12226,
+      "mangrove_pixels": 4793,
+      "mangrove_fraction": 0.392,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44PLT_20210530_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210625T003232_20210625T003257_038489_048ABF_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N09E078"
+      ]
+    },
+    {
+      "patch_id": "pichavaram_02_inland",
+      "split": "test",
+      "region": "Pichavaram-Agri",
+      "lon": 79.72,
+      "lat": 11.42,
+      "epsg": 32644,
+      "path": "patches\\test\\pichavaram_02_inland.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 16358,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44PLT_20210530_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210625T003232_20210625T003257_038489_048ABF_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N09E078"
+      ]
+    },
+    {
+      "patch_id": "muthupet_01",
+      "split": "test",
+      "region": "Muthupet-TN",
+      "lon": 79.53,
+      "lat": 10.33,
+      "epsg": 32644,
+      "path": "patches\\test\\muthupet_01.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 8888,
+      "mangrove_pixels": 3016,
+      "mangrove_fraction": 0.3393,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44PLS_20210530_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210625T003232_20210625T003257_038489_048ABF_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N09E078"
+      ]
+    },
+    {
+      "patch_id": "muthupet_02_fringe",
+      "split": "test",
+      "region": "Muthupet-TN",
+      "lon": 79.48,
+      "lat": 10.36,
+      "epsg": 32644,
+      "path": "patches\\test\\muthupet_02_fringe.npz",
+      "shape": [
+        15,
+        128,
+        128
+      ],
+      "valid_pixels": 11825,
+      "mangrove_pixels": 0,
+      "mangrove_fraction": 0.0,
+      "sar_valid_pixels": 16384,
+      "s2_scene_ids": [
+        "S2A_44PLS_20210530_1_L2A"
+      ],
+      "s2_dates": [
+        "2021-05-30"
+      ],
+      "s1_scene_ids": [
+        "S1A_IW_GRDH_1SDV_20210625T003232_20210625T003257_038489_048ABF_rtc"
+      ],
+      "worldcover_ids": [
+        "ESA_WorldCover_10m_2021_v200_N09E078"
+      ]
+    }
+  ]
+}

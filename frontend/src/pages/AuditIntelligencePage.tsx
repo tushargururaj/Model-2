@@ -30,12 +30,13 @@ interface AuditIntelligencePageProps {
   onLedgerUpdated: () => void;
 }
 
-type QueueFilter = "ALL_PRIORITY" | "DISPUTED" | "NOT YET VERIFIABLE" | "CONTRADICTED";
+type QueueFilter = "ALL_PRIORITY" | "DISPUTED" | "NOT YET VERIFIABLE" | "CONTRADICTED" | "INCONCLUSIVE";
 
 const QUEUE_FILTERS: Array<{ value: QueueFilter; label: string }> = [
   { value: "ALL_PRIORITY", label: "All Priority Queue" },
   { value: "DISPUTED", label: "Disputed" },
   { value: "NOT YET VERIFIABLE", label: "Not Yet Verifiable" },
+  { value: "INCONCLUSIVE", label: "Inconclusive" },
   { value: "CONTRADICTED", label: "Contradicted" },
 ];
 

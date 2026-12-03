@@ -120,12 +120,9 @@ function AuthorizedEvidencePreview({ item }: { item: EvidenceUploadItem }) {
 
 function nearestQuarterLabel(isoDate: string | undefined, availableDates: string[]): string | undefined {
   if (!isoDate || availableDates.length === 0) return undefined;
-  const ym = isoDate.slice(0, 7);
-  if (availableDates.includes(ym)) return ym;
-  const [y, m] = ym.split("-").map(Number);
-  const qMonth = m <= 2 ? 1 : m <= 5 ? 4 : m <= 8 ? 7 : 10;
-  const candidate = `${y}-${String(qMonth).padStart(2, "0")}`;
-  return availableDates.includes(candidate) ? candidate : availableDates[0];
+  const target = isoDate.slice(0, 10);
+  const firstOrAfter = availableDates.find((d) => d.slice(0, 10) >= target);
+  return firstOrAfter ?? availableDates[availableDates.length - 1];
 }
 
 export function ClaimVerificationPage({
@@ -305,11 +302,14 @@ export function ClaimVerificationPage({
                   title={`Verified Element84 STAC Scene: ${detail.stac_metadata.scene_id} (${detail.stac_metadata.acquisition_date})`}
                   className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46]"
                 >
-                  Real STAC Scene + Demo Series
+                  {detail.data_origin === "real_sentinel2_observations"
+                    ? "Sentinel-2 L2A Observed"
+                    : "Real STAC Scene + Demo Series"}
                 </span>
-              ) : detail.data_origin === "pending_satellite_observations" ? (
+              ) : detail.data_origin === "pending_satellite_observations" ||
+                detail.data_origin === "insufficient_satellite_observations" ? (
                 <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
-                  Pending Satellite Acquisition
+                  Insufficient Satellite Data
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#F8FAFC] border border-[#E2E8F0] text-[#64748B]">
@@ -411,14 +411,18 @@ export function ClaimVerificationPage({
                   </h2>
                   <DataOriginTag
                     kind={
-                      detail.data_origin === "pending_satellite_observations"
+                      detail.data_origin === "real_sentinel2_observations" ||
+                      detail.data_origin === "pending_satellite_observations" ||
+                      detail.data_origin === "insufficient_satellite_observations"
                         ? "Observed"
                         : "Synthetic Demo"
                     }
                   />
                 </div>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  Claimed plot vs. {stats.matched_control_count} nearest matched coastal control twins
+                  {stats.matched_control_count > 0
+                    ? `Claimed plot vs. ${stats.matched_control_count} nearest matched coastal control twins`
+                    : "Sentinel-2 band-derived index observations for claimed polygon"}
                 </p>
               </div>
               <div className="inline-flex rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 self-start">
@@ -446,24 +450,24 @@ export function ClaimVerificationPage({
                   No Satellite Time-Series Observations Available Yet
                 </p>
                 <p className="text-xs text-[#64748B] max-w-md">
-                  This claim was recently submitted and has 0 Sentinel-2 observations on record. TideProof does not fabricate synthetic observations for newly submitted plots.
+                  This polygon has 0 clear-sky Sentinel-2 observations available for the evaluated timeline. TideProof does not fabricate synthetic observations to populate charts.
                 </p>
               </div>
             ) : (
               <>
                 <div className="h-72 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData} margin={{ top: 24, right: 16, left: -12, bottom: 0 }}>
+                  <ResponsiveContainer key={detail.claim_id} width="100%" height="100%">
+                    <ComposedChart key={`${detail.claim_id}-${indexMode}`} data={chartData} margin={{ top: 24, right: 16, left: -12, bottom: 0 }}>
                       <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="date"
                         tick={{ fontSize: 11, fill: "#64748B" }}
                         tickLine={false}
                         axisLine={{ stroke: "#E2E8F0" }}
-                        interval={3}
+                        interval="preserveStartEnd"
                       />
                       <YAxis
-                        domain={[-0.4, 0.8]}
+                        domain={[-0.6, 0.9]}
                         tick={{ fontSize: 11, fill: "#64748B" }}
                         tickLine={false}
                         axisLine={false}
@@ -491,20 +495,25 @@ export function ClaimVerificationPage({
                           }}
                         />
                       )}
-                      {(detail.disturbance_recovery?.events ?? []).map((ev) => (
-                        <ReferenceLine
-                          key={ev.event_id}
-                          x={ev.quarter}
-                          stroke="#CBD5E1"
-                          strokeDasharray="2 3"
-                          label={{
-                            value: ev.label.split(" (")[0],
-                            position: "insideTopRight",
-                            fill: "#94A3B8",
-                            fontSize: 10,
-                          }}
-                        />
-                      ))}
+                      {(detail.disturbance_recovery?.events ?? []).map((ev) => {
+                        const dates = detail.time_series.map((p) => p.date);
+                        const xDate = nearestQuarterLabel(`${ev.quarter}-01`, dates);
+                        if (!xDate) return null;
+                        return (
+                          <ReferenceLine
+                            key={ev.event_id}
+                            x={xDate}
+                            stroke="#CBD5E1"
+                            strokeDasharray="2 3"
+                            label={{
+                              value: ev.label.split(" (")[0],
+                              position: "insideTopRight",
+                              fill: "#94A3B8",
+                              fontSize: 10,
+                            }}
+                          />
+                        );
+                      })}
                       {indexMode === "NDVI" && (
                         <Area
                           type="monotone"
@@ -523,6 +532,7 @@ export function ClaimVerificationPage({
                         strokeWidth={1.5}
                         strokeDasharray="5 4"
                         dot={false}
+                        connectNulls={false}
                         name="Matched Control Mean"
                         isAnimationActive={false}
                       />
@@ -531,7 +541,7 @@ export function ClaimVerificationPage({
                         dataKey="claimValue"
                         stroke="#0F766E"
                         strokeWidth={2.25}
-                        dot={false}
+                        dot={{ r: 2.5, fill: "#0F766E" }}
                         name="Claimed Plot"
                         isAnimationActive={false}
                       />
@@ -610,15 +620,25 @@ export function ClaimVerificationPage({
 
               <div className="p-3 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#0F172A]">2. Synthetic Demo Observations</span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]">
-                    {detail.time_series.length > 0 ? `${detail.time_series.length} Epochs` : "None"}
+                  <span className="font-semibold text-[#0F172A]">
+                    {detail.data_origin === "real_sentinel2_observations"
+                      ? "2. Multi-Temporal Optical Series"
+                      : "2. Optical Time-Series Coverage"}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                      detail.data_origin === "real_sentinel2_observations"
+                        ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]"
+                        : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                    }`}
+                  >
+                    {detail.time_series.length > 0 ? `${detail.time_series.length} Scenes` : "None"}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#475569] tabular-nums">
                   {provenance?.observation_window_start && provenance?.observation_window_end
-                    ? `Quarterly series (${provenance.observation_window_start} to ${provenance.observation_window_end}) · Cloud est. ${(provenance?.cloud_cover_pct ?? 0).toFixed(1)}%`
-                    : "No synthetic observations generated for newly submitted claim."}
+                    ? `Sentinel-2 band window (${provenance.observation_window_start} to ${provenance.observation_window_end}) · Scene cloud mean ${(provenance?.cloud_cover_pct ?? 0).toFixed(1)}%`
+                    : "Insufficient clear-sky Sentinel-2 imagery; no fake series generated."}
                 </p>
               </div>
 
@@ -686,7 +706,13 @@ export function ClaimVerificationPage({
                 <p className="text-[11px] font-medium text-[#64748B] uppercase tracking-wider">
                   Claim ΔNDVI
                 </p>
-                <DataOriginTag kind={detail.time_series.length > 0 ? "Synthetic Demo" : "Observed"} />
+                <DataOriginTag
+                  kind={
+                    detail.data_origin === "real_sentinel2_observations" || detail.time_series.length === 0
+                      ? "Observed"
+                      : "Synthetic Demo"
+                  }
+                />
               </div>
               <p className="text-xl font-semibold text-[#0F172A] tabular-nums mt-1.5">
                 {deltaClaim > 0 ? "+" : ""}
@@ -1450,22 +1476,42 @@ export function ClaimVerificationPage({
 
             {detail.overlap_ids.length > 0 ? (
               <div className="p-3 rounded-md bg-[#F5F3FF] border border-[#DDD6FE] space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#5B21B6]">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Overlapping Claim Detected</span>
+                <div className="flex items-center justify-between gap-1.5 text-xs font-semibold text-[#5B21B6]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Overlapping Claim Detected</span>
+                  </span>
+                  {typeof detail.total_overlap_ha === "number" && detail.total_overlap_ha > 0 && (
+                    <span className="tabular-nums font-mono-code text-[11px]">
+                      {detail.total_overlap_ha.toFixed(2)} ha
+                    </span>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {detail.overlap_ids.map((oid) => (
-                    <button
-                      key={oid}
-                      type="button"
-                      onClick={() => onSelectClaim(oid)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-[#DDD6FE] text-xs font-mono-code font-medium text-[#5B21B6] hover:bg-[#EDE9FE] transition-colors cursor-pointer"
-                    >
-                      <Link2 className="w-3 h-3" />
-                      <span>Inspect {oid}</span>
-                    </button>
-                  ))}
+                <div className="space-y-1.5">
+                  {detail.overlap_ids.map((oid) => {
+                    const od = detail.overlap_details?.find((d) => d.conflicting_claim_id === oid);
+                    return (
+                      <div key={oid} className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectClaim(oid)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-[#DDD6FE] text-xs font-mono-code font-medium text-[#5B21B6] hover:bg-[#EDE9FE] transition-colors cursor-pointer"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Inspect {oid}</span>
+                        </button>
+                        {od && (
+                          <span className="text-[11px] text-[#5B21B6] tabular-nums">
+                            {od.overlap_area_ha.toFixed(2)} ha
+                            {typeof od.overlap_pct_of_claim === "number"
+                              ? ` (${od.overlap_pct_of_claim.toFixed(1)}%)`
+                              : ""}{" "}
+                            · {od.conflicting_organization}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ) : (

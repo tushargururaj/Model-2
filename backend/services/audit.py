@@ -9,6 +9,7 @@ VERDICT_RISK_WEIGHT = {
     "CONTRADICTED": 56.0,
     "DISPUTED": 52.0,
     "NOT YET VERIFIABLE": 34.0,
+    "INCONCLUSIVE": 26.0,
     "CONSISTENT": 10.0,
 }
 
@@ -50,6 +51,12 @@ def compute_audit_priority(
         reason = (
             f"Low evidence sufficiency ({sufficiency['score_0_100']:.0f}/100); "
             f"field check needed to resolve observability gaps."
+        )
+    elif verdict == "INCONCLUSIVE":
+        voi = 8.0
+        reason = (
+            f"Inconclusive optical/DiD signal (ΔNDVI={counterfactual['delta_claim']:+.2f}, "
+            f"DiD={counterfactual['did_effect_size']:+.2f}); field transect verification recommended."
         )
     else:  # CONSISTENT
         voi = 4.0

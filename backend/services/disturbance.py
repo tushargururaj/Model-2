@@ -13,7 +13,7 @@ REGIONAL_STORM_EVENTS = [
         "quarter": "2020-10",
         "post_quarter": "2021-01",
         "recovery_quarter": "2021-10",
-        "context": "Simulated regional storm impact context (landfall near Puducherry/Pichavaram).",
+        "context": "Historical storm impact window (landfall near Puducherry/Pichavaram, Nov 2020).",
     },
     {
         "event_id": "MANDOUS-2022",
@@ -21,7 +21,7 @@ REGIONAL_STORM_EVENTS = [
         "quarter": "2022-10",
         "post_quarter": "2023-01",
         "recovery_quarter": "2023-10",
-        "context": "Simulated regional storm impact context (coastal wind/surge across Tamil Nadu).",
+        "context": "Historical storm impact window (coastal wind/surge across Tamil Nadu, Dec 2022).",
     },
     {
         "event_id": "MICHAUNG-2023",
@@ -29,26 +29,46 @@ REGIONAL_STORM_EVENTS = [
         "quarter": "2023-10",
         "post_quarter": "2024-01",
         "recovery_quarter": "2024-10",
-        "context": "Simulated regional storm impact context (heavy coastal rainfall & tidal surge).",
+        "context": "Historical storm impact window (heavy coastal rainfall & tidal surge, Dec 2023).",
     },
 ]
+
+
+def _nearest_observation(
+    time_series: list[dict[str, Any]],
+    target_ym: str,
+    direction: str = "before",
+) -> float | None:
+    """Pick closest real observation on/before or on/after target YYYY-MM."""
+    if not time_series:
+        return None
+    if direction == "before":
+        candidates = [pt for pt in time_series if str(pt["date"])[:7] <= target_ym]
+        return float(candidates[-1]["claim_ndvi"]) if candidates else None
+    candidates = [pt for pt in time_series if str(pt["date"])[:7] >= target_ym]
+    return float(candidates[0]["claim_ndvi"]) if candidates else None
 
 
 def evaluate_disturbance_recovery(
     claim: dict[str, Any],
     time_series: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Estimate post-storm canopy retention/survival range from NDVI before/after regional cyclones."""
-    by_date = {pt["date"]: float(pt["claim_ndvi"]) for pt in time_series}
+) -> dict[str, Any] | None:
+    """Estimate post-storm canopy retention/survival range strictly from real plot NDVI observations."""
+    if not time_series:
+        return None
     planting_ym = claim["claimed_planting_date"][:7]
 
-    # Pick the most recent storm event occurring after planting (fallback to Mandous 2022)
     applicable = [ev for ev in REGIONAL_STORM_EVENTS if ev["quarter"] >= planting_ym]
     target_ev = applicable[-1] if applicable else REGIONAL_STORM_EVENTS[1]
 
-    pre_ndvi = by_date.get(target_ev["quarter"], 0.15)
-    post_ndvi = by_date.get(target_ev["post_quarter"], pre_ndvi)
-    rec_ndvi = by_date.get(target_ev["recovery_quarter"], post_ndvi)
+    pre_ndvi = _nearest_observation(time_series, target_ev["quarter"], direction="before")
+    post_ndvi = _nearest_observation(time_series, target_ev["post_quarter"], direction="after")
+    rec_ndvi = _nearest_observation(time_series, target_ev["recovery_quarter"], direction="after")
+
+    if pre_ndvi is None or post_ndvi is None:
+        return None
+    if rec_ndvi is None:
+        rec_ndvi = post_ndvi
 
     immediate_drop = round(post_ndvi - pre_ndvi, 4)
     if abs(immediate_drop) < 0.005:
@@ -57,7 +77,6 @@ def evaluate_disturbance_recovery(
     if abs(recovery_slope) < 0.005:
         recovery_slope = 0.0
 
-    # Infer post-storm canopy retention % range from NDVI retention & recovery
     if pre_ndvi <= 0.16:
         low_pct, high_pct = 42, 60
     else:

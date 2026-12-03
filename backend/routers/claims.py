@@ -44,6 +44,8 @@ _SUMMARY_FIELDS = (
     "official_human_decision",
     "evidence_sufficiency_score",
     "overlap_ids",
+    "total_overlap_ha",
+    "overlap_details",
     "priority_score",
     "centroid",
     "geometry",
@@ -357,7 +359,7 @@ def get_claim_detail(
     user: dict[str, Any] | None = Depends(get_optional_user),
 ) -> dict[str, Any]:
     """Return the full evidentiary dossier for a single claim with role-based scoping."""
-    detail = get_cached_claim_detail(claim_id)
+    detail = get_cached_claim_detail(claim_id, fetch_live_if_missing=True)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"Claim '{claim_id}' not found")
 

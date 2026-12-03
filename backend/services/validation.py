@@ -15,7 +15,7 @@ from backend.services.spatial import detect_overlaps, evaluate_gmw_baseline
 from backend.services.sufficiency import evaluate_sufficiency
 from backend.services.verdict import evaluate_verdict
 
-VERDICT_LABELS = ["CONSISTENT", "CONTRADICTED", "NOT YET VERIFIABLE", "DISPUTED"]
+VERDICT_LABELS = ["CONSISTENT", "CONTRADICTED", "INCONCLUSIVE", "NOT YET VERIFIABLE", "DISPUTED"]
 
 _VALIDATION_CACHE: dict[str, Any] | None = None
 
@@ -252,7 +252,6 @@ def run_validation_suite() -> dict[str, Any]:
         expected = case["expected_verdict"]
         ov = overlap_map[code]
         gmw_eval = evaluate_gmw_baseline(case)
-        suff = evaluate_sufficiency(case)
         ts_rows = _synth_series(
             case["id"],
             int(case["claimed_planting_date"][:4]),
@@ -261,6 +260,22 @@ def run_validation_suite() -> dict[str, Any]:
             noise_std=case["noise_std"],
             gain_target=case["gain_target"],
         )
+        obs_limit = int(case.get("observation_count", 30))
+        cloud_val = float(case.get("cloud_cover_pct", 15.0))
+        valid_ratio = max(0.1, round(1.0 - cloud_val / 100.0, 3))
+        synth_obs_entry = {
+            "aoi_pixels": int(round(float(case["area_hectares"]) * 100)),
+            "observations": [
+                {
+                    "acquisition_date": f"{r['date']}-15T05:00:00Z",
+                    "valid_pixel_ratio": valid_ratio,
+                    "scene_cloud_cover_pct": cloud_val,
+                }
+                for r in ts_rows
+                if r["plot_type"] == "claim"
+            ][:obs_limit],
+        }
+        suff = evaluate_sufficiency(case, real_obs_entry=synth_obs_entry, reference_date="2025-10-01")
         cf = run_counterfactual_analysis(case, ts_rows)
         verdict_res = evaluate_verdict(case, ov, gmw_eval, suff, cf)
         predicted = verdict_res["verdict"]

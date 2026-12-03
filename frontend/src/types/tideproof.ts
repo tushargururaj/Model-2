@@ -1,6 +1,7 @@
 export type Verdict =
   | "CONSISTENT"
   | "CONTRADICTED"
+  | "INCONCLUSIVE"
   | "NOT YET VERIFIABLE"
   | "DISPUTED";
 
@@ -86,6 +87,9 @@ export interface SatelliteProvenance {
     scene_id: string | null;
     acquisition_date: string | null;
     cloud_cover_pct: number | null;
+    scenes_count?: number;
+    utm_epsg?: number;
+    aoi_pixels?: number;
   };
   synthetic_demonstration_observations?: {
     present: boolean;
@@ -115,6 +119,13 @@ export interface SatelliteProvenance {
   provenance_note: string;
 }
 
+export interface OverlapDetail {
+  conflicting_claim_id: string;
+  conflicting_organization: string;
+  overlap_area_ha: number;
+  overlap_pct_of_claim?: number;
+}
+
 export interface ClaimSummary {
   claim_id: string;
   project_name: string;
@@ -129,6 +140,8 @@ export interface ClaimSummary {
   official_human_decision?: VerificationDecisionEntry | null;
   evidence_sufficiency_score: number;
   overlap_ids: string[];
+  total_overlap_ha?: number;
+  overlap_details?: OverlapDetail[];
   priority_score: number;
   centroid: [number, number];
   geometry: GeoJsonPolygon;
@@ -143,12 +156,16 @@ export interface ClaimsListResponse {
 
 export interface TimeSeriesPoint {
   date: string;
+  date_ym?: string;
+  scene_id?: string | null;
   claim_ndvi: number;
-  control_ndvi_mean: number;
-  control_ndvi_iqr: [number, number];
+  control_ndvi_mean: number | null;
+  control_ndvi_iqr: [number, number] | null;
   claim_mndwi: number;
-  control_mndwi_mean: number;
+  control_mndwi_mean: number | null;
   valid_pixel_ratio: number;
+  aoi_pixels?: number | null;
+  clear_pixels?: number | null;
 }
 
 export interface StatisticalComparison {
