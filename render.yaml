@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: tideproof
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: tideproof-data
+      mountPath: /data
+      sizeGB: 2
+    envVars:
+      - key: TIDEPROOF_ENV
+        value: production
+      - key: TIDEPROOF_SERVE_FRONTEND
+        value: "true"
+      - key: TIDEPROOF_DB_PATH
+        value: /data/tideproof.db
+      - key: TIDEPROOF_UPLOAD_DIR
+        value: /data/uploads
+      - key: TIDEPROOF_JWT_SECRET
+        generateValue: true
+      - key: TIDEPROOF_CORS_ORIGINS
+        value: https://tideproof.onrender.com

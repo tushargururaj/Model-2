@@ -1,0 +1,37 @@
+# Dependencies & virtual environments
+node_modules/
+.venv/
+venv/
+env/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Uploaded evidence images (runtime data)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Raw large satellite raster files
+*.tif
+*.tiff
+*.TIF
+*.TIFF

@@ -1,0 +1,54 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "kind": "land", "name": "Pichavaram Coastal Plain" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [79.7400, 11.3800],
+            [79.8090, 11.3800],
+            [79.8110, 11.4150],
+            [79.8085, 11.4450],
+            [79.8060, 11.4750],
+            [79.7400, 11.4750],
+            [79.7400, 11.3800]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "waterway", "name": "Vellar-Coleroon Backwater Channel" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [79.7650, 11.4100],
+            [79.8060, 11.4100],
+            [79.8075, 11.4300],
+            [79.8045, 11.4490],
+            [79.7700, 11.4490],
+            [79.7650, 11.4300],
+            [79.7650, 11.4100]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "coastline", "name": "Bay of Bengal Shoreline" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [79.8090, 11.3800],
+          [79.8110, 11.4150],
+          [79.8085, 11.4450],
+          [79.8060, 11.4750]
+        ]
+      }
+    }
+  ]
+}
